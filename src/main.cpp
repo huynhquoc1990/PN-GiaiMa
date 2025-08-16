@@ -6,26 +6,26 @@
 
 #define RESET_THRESHOLD 20 // Ngưỡng số lần kiểm tra SPI trước khi reset
 
-int i = 0;
 #define DATA_SIZE 18 // Example size of data array
+#define I2C_SLAVE_ADDR 8
+
 uint8_t data[DATA_SIZE];
 bool flag_check[7] = {false};
-String tempThanhTien = "";
-String tempSolit = "";
+String tempValueData = "";
+String tempLiters = "";
 
-String trangthai = "";
-String tempTrangthai = "";
+String statusMessage = "";
+String tempStatusMessage = "";
 int counter = -1;
-int StatusPum = 0;
+int pumpStatus = 0;
 String tempdata = "";
 int filter = 0;
 unsigned long timeTemp = 0;
-String donGia = "";
-String thanhTien = "";
-String soLit = "";
+String unitPrice = "";
+String totalPrice = "";
+String liters = "";
 
 String result = "";
-String dtaSend = "";
 byte dataRead = 0;
 volatile bool spiInterrupt = false;  // Biến cờ đánh dấu ngắt SPI
 unsigned long lastInterruptTime = 0; // Thời gian lần cuối cùng có ngắt SPI
@@ -39,20 +39,15 @@ const unsigned long SPI_CHECK_INTERVAL = 5000; // 5 giây
 const char *findElement(int target);
 void SendDta(String dataToSend);
 double convertStrtoInt(String str, int type);
-// Hàm thực hiện reset Arduino
-void resetArduino()
-{
-  Serial.println("Resetting Arduino due to SPI failure...");
-  delay(1000); // Đợi 1 giây để tránh việc reset nhiều lần liên tiếp khi nút nhấn vẫn được giữ
-  // Thực hiện reset
-  asm volatile("  jmp 0");
-}
+
 void setup()
 {
   Wire.begin(); // Kh?i d?ng thu vi?n Wire
   Serial.begin(115200);
+  SPI.begin();
   SPI.setClockDivider(SPI_CLOCK_DIV128);
   SPI.setDataMode(SPI_MODE2);
+  SPI.setBitOrder(MSBFIRST);
 
   pinMode(SS, INPUT_PULLUP); // ensure SS stays high for now
   pinMode(MISO, OUTPUT);     // must do
@@ -67,7 +62,7 @@ void setup()
  // dataRead++;
   //EEPROM.write(1, dataRead);
   Serial.println("Setup complete");
-  wdt_enable(WDTO_1S); //
+//  wdt_enable(WDTO_1S); //
   //WDTCSR = (1<<WDCE);  // Watchdog Change Enable
 }
 
@@ -137,40 +132,39 @@ void loop()
     if (resetCounter >= RESET_THRESHOLD)
     {
       Serial.println("Resetting Arduino due to SPI failure...");
-      delay(1000); // Đợi 1 giây để tránh việc reset nhiều lần liên tiếp khi nút nhấn vẫn được giữ
-      // Thực hiện reset
-      asm volatile("  jmp 0");
+      // Đợi watchdog thực hiện reset.
+      while(1);
     }
   }
   // Serial.println("main loop");
   if (flag_check[0] && flag_check[1] && flag_check[2] && flag_check[3] && flag_check[4] && flag_check[5]) // check for sure 6 frame
   {
-    thanhTien = "";
-    soLit = "";
-    donGia = "";
+    totalPrice = "";
+    liters = "";
+    unitPrice = "";
 
     // giai ma ra thanh tung thanh phan
     for (size_t i = 0; i < DATA_SIZE; i++)
     {
       if (i < 6)
       {
-        donGia = donGia + findElement(data[i]);
+        unitPrice = unitPrice + findElement(data[i]);
       }
       else if (i >= 6 && i < 12)
       {
         // in don gia ra
-        soLit = soLit + findElement(data[i]);
+        liters = liters + findElement(data[i]);
       }
       else if (i >= 12 && i < DATA_SIZE)
       {
         // in cai cuoi ra
-        thanhTien = thanhTien + findElement(data[i]);
-        // if(thanhTien =="." && i==12) return; // loai nhiu
+        totalPrice = totalPrice + findElement(data[i]);
+        // if(totalPrice =="." && i==12) return; // loai nhiu
       }
     }
 
-    String valueData = donGia + soLit + thanhTien;
-    // Serial.println(thanhTien + "-" + donGia + "-" + soLit +" - "+ counter );
+    String valueData = unitPrice + liters + totalPrice;
+    // Serial.println(totalPrice + "-" + unitPrice + "-" + liters +" - "+ counter );
     if (valueData != tempdata)
     {
       filter = 0;
@@ -188,34 +182,34 @@ void loop()
 
   if (filter > 0)
   {
-    Serial.println(thanhTien + "-" + donGia + "-" + soLit + " - " + counter + "-" + data[0]);
-    if ((strcmp(findElement(data[0]), "$") == 0 || strcmp(findElement(data[0]), "L") == 0) && donGia.length() == 7)
+    Serial.println(totalPrice + "-" + unitPrice + "-" + liters + " - " + counter + "-" + data[0]);
+    if ((strcmp(findElement(data[0]), "$") == 0 || strcmp(findElement(data[0]), "L") == 0) && unitPrice.length() == 7)
     {
-      if (tempdata != tempThanhTien && tempSolit != soLit)
+      if (tempdata != tempValueData && tempLiters != liters)
       {
         counter++;
-        tempThanhTien = tempdata;
-        tempSolit = soLit;
+        tempValueData = tempdata;
+        tempLiters = liters;
         timeTemp = millis();
-        trangthai = "Dang_do_xang: " + String(counter);
-        StatusPum = 2;
+        statusMessage = "Dang_do_xang: " + String(counter);
+        pumpStatus = 2;
       }
     }
     else if (counter > 0 && data[0] == 0)
     {
-      StatusPum = 1;
+      pumpStatus = 1;
       counter = 0;
-      tempThanhTien = "";
-      trangthai = "Da_do_xong_xang";
-      String result = thanhTien + "-" + soLit + "-" + donGia + "-" + dataRead + "-" + StatusPum + "-" + 0xf0;
+      tempValueData = "";
+      statusMessage = "Da_do_xong_xang";
+      String result = totalPrice + "-" + liters + "-" + unitPrice + "-" + dataRead + "-" + pumpStatus + "-" + 0xf0;
       SendDta(result);
     }
     else if (counter == 0)
     {
-      StatusPum = 0;
-      trangthai = "Khong phat sinh giao dich";
-      tempThanhTien = "";
-      String result = thanhTien + "-" + soLit + "-" + donGia + "-" + dataRead + "-" + StatusPum + "-" + 0xf0;
+      pumpStatus = 0;
+      statusMessage = "Khong phat sinh giao dich";
+      tempValueData = "";
+      String result = totalPrice + "-" + liters + "-" + unitPrice + "-" + dataRead + "-" + pumpStatus + "-" + 0xf0;
       SendDta(result);
       counter = -1;
     }
@@ -226,7 +220,7 @@ void loop()
 
 void SendDta(String dataToSend)
 {
-  Wire.beginTransmission(8); // Ð?a ch? c?a thi?t b? slave (8 trong ví d? này)
+  Wire.beginTransmission(I2C_SLAVE_ADDR); // Ð?a ch? c?a thi?t b? slave (8 trong ví d? này)
   // G?i m?ng d? li?u
   Wire.write((dataToSend).c_str());
 
