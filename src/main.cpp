@@ -6,26 +6,26 @@
 
 #define RESET_THRESHOLD 20 // Ngưỡng số lần kiểm tra SPI trước khi reset
 
+int i = 0;
 #define DATA_SIZE 18 // Example size of data array
-#define I2C_SLAVE_ADDR 8
-
 uint8_t data[DATA_SIZE];
 bool flag_check[7] = {false};
-String tempValueData = "";
-String tempLiters = "";
+String tempThanhTien = "";
+String tempSolit = "";
 
-String statusMessage = "";
-String tempStatusMessage = "";
+String trangthai = "";
+String tempTrangthai = "";
 int counter = -1;
-int pumpStatus = 0;
+int StatusPum = 0;
 String tempdata = "";
 int filter = 0;
 unsigned long timeTemp = 0;
-String unitPrice = "";
-String totalPrice = "";
-String liters = "";
+String donGia = "";
+String thanhTien = "";
+String soLit = "";
 
 String result = "";
+String dtaSend = "";
 byte dataRead = 0;
 volatile bool spiInterrupt = false;  // Biến cờ đánh dấu ngắt SPI
 unsigned long lastInterruptTime = 0; // Thời gian lần cuối cùng có ngắt SPI
@@ -39,15 +39,20 @@ const unsigned long SPI_CHECK_INTERVAL = 5000; // 5 giây
 const char *findElement(int target);
 void SendDta(String dataToSend);
 double convertStrtoInt(String str, int type);
-
+// Hàm thực hiện reset Arduino
+void resetArduino()
+{
+  Serial.println("Resetting Arduino due to SPI failure...");
+  delay(1000); // Đợi 1 giây để tránh việc reset nhiều lần liên tiếp khi nút nhấn vẫn được giữ
+  // Thực hiện reset
+  asm volatile("  jmp 0");
+}
 void setup()
 {
   Wire.begin(); // Kh?i d?ng thu vi?n Wire
   Serial.begin(115200);
-  SPI.begin();
   SPI.setClockDivider(SPI_CLOCK_DIV128);
   SPI.setDataMode(SPI_MODE2);
-  SPI.setBitOrder(MSBFIRST);
 
   pinMode(SS, INPUT_PULLUP); // ensure SS stays high for now
   pinMode(MISO, OUTPUT);     // must do
@@ -62,7 +67,7 @@ void setup()
  // dataRead++;
   //EEPROM.write(1, dataRead);
   Serial.println("Setup complete");
-//  wdt_enable(WDTO_1S); //
+  // wdt_enable(WDTO_1S); //
   //WDTCSR = (1<<WDCE);  // Watchdog Change Enable
 }
 
@@ -132,39 +137,62 @@ void loop()
     if (resetCounter >= RESET_THRESHOLD)
     {
       Serial.println("Resetting Arduino due to SPI failure...");
-      // Đợi watchdog thực hiện reset.
-      while(1);
+      delay(1000); // Đợi 1 giây để tránh việc reset nhiều lần liên tiếp khi nút nhấn vẫn được giữ
+      // Thực hiện reset
+      asm volatile("  jmp 0");
     }
   }
   // Serial.println("main loop");
   if (flag_check[0] && flag_check[1] && flag_check[2] && flag_check[3] && flag_check[4] && flag_check[5]) // check for sure 6 frame
   {
-    totalPrice = "";
-    liters = "";
-    unitPrice = "";
+    thanhTien = "";
+    soLit = "";
+    donGia = "";
+
+    // Debug: Print raw data array
+      // Serial.print("Raw data array: ");
+      // for (size_t i = 0; i < DATA_SIZE; i++) {
+      //   Serial.print(data[i]);
+      //   Serial.print(" ");
+      // }
+      // Serial.println();
 
     // giai ma ra thanh tung thanh phan
     for (size_t i = 0; i < DATA_SIZE; i++)
     {
+      const char* element = findElement(data[i]);
+      // Serial.print("data[");
+      // Serial.print(i);
+      // Serial.print("]=");
+      // Serial.print(data[i]);
+      // Serial.print(" -> '");
+      // Serial.print(element);
+      // Serial.println("'");
+      
       if (i < 6)
       {
-        unitPrice = unitPrice + findElement(data[i]);
+        donGia = donGia + element;
       }
       else if (i >= 6 && i < 12)
       {
         // in don gia ra
-        liters = liters + findElement(data[i]);
+        soLit = soLit + element;
       }
       else if (i >= 12 && i < DATA_SIZE)
       {
         // in cai cuoi ra
-        totalPrice = totalPrice + findElement(data[i]);
-        // if(totalPrice =="." && i==12) return; // loai nhiu
+        thanhTien = thanhTien + element;
+        // if(thanhTien =="." && i==12) return; // loai nhiu
       }
     }
+    
+        // Serial.println("Decoded strings:");
+        // Serial.println("donGia: " + donGia);
+        // Serial.println("soLit: " + soLit);
+        // Serial.println("thanhTien: " + thanhTien);
 
-    String valueData = unitPrice + liters + totalPrice;
-    // Serial.println(totalPrice + "-" + unitPrice + "-" + liters +" - "+ counter );
+    String valueData = donGia + soLit + thanhTien;
+    // Serial.println(thanhTien + "-" + donGia + "-" + soLit +" - "+ counter );
     if (valueData != tempdata)
     {
       filter = 0;
@@ -182,34 +210,34 @@ void loop()
 
   if (filter > 0)
   {
-    Serial.println(totalPrice + "-" + unitPrice + "-" + liters + " - " + counter + "-" + data[0]);
-    if ((strcmp(findElement(data[0]), "$") == 0 || strcmp(findElement(data[0]), "L") == 0) && unitPrice.length() == 7)
+    Serial.println(thanhTien + "-" + donGia + "-" + soLit + " - " + counter + "-" + data[0]);
+    if ((strcmp(findElement(data[0]), "$") == 0 || strcmp(findElement(data[0]), "L") == 0) && donGia.length() == 7)
     {
-      if (tempdata != tempValueData && tempLiters != liters)
+      if (tempdata != tempThanhTien && tempSolit != soLit)
       {
         counter++;
-        tempValueData = tempdata;
-        tempLiters = liters;
+        tempThanhTien = tempdata;
+        tempSolit = soLit;
         timeTemp = millis();
-        statusMessage = "Dang_do_xang: " + String(counter);
-        pumpStatus = 2;
+        trangthai = "Dang_do_xang: " + String(counter);
+        StatusPum = 2;
       }
     }
-    else if (counter > 0 && data[0] == 0)
+    else if (counter > 0 && (data[0] == 0 || data[0] == 121))
     {
-      pumpStatus = 1;
+      StatusPum = 1;
       counter = 0;
-      tempValueData = "";
-      statusMessage = "Da_do_xong_xang";
-      String result = totalPrice + "-" + liters + "-" + unitPrice + "-" + dataRead + "-" + pumpStatus + "-" + 0xf0;
+      tempThanhTien = "";
+      trangthai = "Da_do_xong_xang";
+      String result = thanhTien + "-" + soLit + "-" + donGia + "-" + dataRead + "-" + StatusPum + "-" + 0xf0;
       SendDta(result);
     }
     else if (counter == 0)
     {
-      pumpStatus = 0;
-      statusMessage = "Khong phat sinh giao dich";
-      tempValueData = "";
-      String result = totalPrice + "-" + liters + "-" + unitPrice + "-" + dataRead + "-" + pumpStatus + "-" + 0xf0;
+      StatusPum = 0;
+      trangthai = "Khong phat sinh giao dich";
+      tempThanhTien = "";
+      String result = thanhTien + "-" + soLit + "-" + donGia + "-" + dataRead + "-" + StatusPum + "-" + 0xf0;
       SendDta(result);
       counter = -1;
     }
@@ -220,94 +248,136 @@ void loop()
 
 void SendDta(String dataToSend)
 {
-  Wire.beginTransmission(I2C_SLAVE_ADDR); // Ð?a ch? c?a thi?t b? slave (8 trong ví d? này)
-  // G?i m?ng d? li?u
+  
+  Wire.beginTransmission(8); // Địa chỉ của thiết bị slave (8 trong ví dụ này)
+  // Gửi mảng dữ liệu
   Wire.write((dataToSend).c_str());
 
-  int transmissionStatus = Wire.endTransmission(); // K?t thúc truy?n và ki?m tra tình tr?ng
+  int transmissionStatus = Wire.endTransmission(); // Kết thúc truyền và kiểm tra tình trạng
 
   if (transmissionStatus == 0)
   {
-    Serial.println("Du lieu duoc goi thanh cong qua i2c.");
+    Serial.println("✅ Du lieu duoc goi thanh cong qua i2c.");
   }
   else
   {
-    Serial.print("Loi goi du lieu qua i2c. Ma loi: ");
+    Serial.print("❌ Loi goi du lieu qua i2c. Ma loi: ");
     Serial.println(transmissionStatus);
   }
+  // Serial.println("========================");
 }
 
 const char *findElement(int target)
 {
+  const char* result;
   switch (target)
   {
   case 63:
-    return "0";
+    result = "0";
+    break;
   case 191:
-    return "0.";
+    result = "0.";
+    break;
   case 6:
-    return "1";
+    result = "1";
+    break;
   case 134:
-    return "1.";
+    result = "1.";
+    break;
   case 91:
-    return "2";
+    result = "2";
+    break;
   case 219:
-    return "2.";
+    result = "2.";
+    break;
   case 79:
-    return "3";
+    result = "3";
+    break;
   case 207:
-    return "3.";
+    result = "3.";
+    break;
   case 102:
-    return "4";
+    result = "4";
+    break;
   case 230:
-    return "4.";
+    result = "4.";
+    break;
   case 109:
-    return "5";
+    result = "5";
+    break;
   case 237:
-    return "5.";
+    result = "5.";
+    break;
   case 125:
-    return "6";
+    result = "6";
+    break;
   case 253:
-    return "6.";
+    result = "6.";
+    break;
   case 127:
-    return "8";
+    result = "8";
+    break;
   case 255:
-    return "8.";
+    result = "8.";
+    break;
   case 111:
-    return "9";
+    result = "9";
+    break;
   case 239:
-    return "9.";
+    result = "9.";
+    break;
   case 136:
-    return "A";
+    result = "A";
+    break;
   case 140:
-    return "P";
+    result = "P";
+    break;
   case 161:
-    return "d";
+    result = "d";
+    break;
   case 198:
-    return "C";
+    result = "C";
+    break;
   case 135:
-    return "7.";
+    result = "7.";
+    break;
   case 7:
-    return "7";
+    result = "7";
+    break;
   case 119:
-    return "$";
+    result = "$";
+    break;
   case 163:
-    return "o";
+    result = "o";
+    break;
   case 121:
-    return "E";
+    result = "E";
+    break;
   case 137:
-    return "H";
+    result = "H";
+    break;
   case 142:
-    return "F";
+    result = "F";
+    break;
   case 156:
-    return "*";
+    result = "*";
+    break;
   case 194:
-    return "G";
+    result = "G";
+    break;
   case 128:
-    return ".";
+    result = ".";
+    break;
   case 99:
-    return "L";
+    result = "L";
+    break;
   default:
-    return "";
+    result = "";
+    // Debug unknown values
+    // Serial.print("⚠️ Unknown value in findElement: ");
+    // Serial.println(target);
+    break;
   }
+  
+  return result;
 }
